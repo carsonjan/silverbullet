@@ -13,6 +13,10 @@ struct NoSpaces;
 
 #[async_trait]
 impl McpHost for NoSpaces {
+    fn supports_page_history(&self) -> bool {
+        true
+    }
+
     fn spaces(&self, _caller: &Caller) -> Vec<SpaceInfo> {
         Vec::new()
     }

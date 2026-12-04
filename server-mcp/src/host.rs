@@ -79,6 +79,11 @@ pub trait McpHost: Send + Sync {
         req: SpaceRequest,
     ) -> Result<SpaceResponse, HostError>;
 
+    /// Whether this host forwards to the scoped native page revision routes.
+    fn supports_page_history(&self) -> bool {
+        false
+    }
+
     /// Present when the spaces are folders on the caller's machine: `help`
     /// then takes a local file `path` and answers with what the locator
     /// finds.

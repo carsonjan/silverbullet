@@ -74,7 +74,7 @@ fn is_hex40(s: &str) -> bool {
     s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn parse_entry(record: &str) -> Option<RevisionEntry> {
+pub(super) fn parse_entry(record: &str) -> Option<RevisionEntry> {
     let mut fields = record.trim_matches(['\n', '\r']).split('\u{1f}');
     let rev = fields.next()?.trim().to_string();
     if !is_hex40(&rev) {

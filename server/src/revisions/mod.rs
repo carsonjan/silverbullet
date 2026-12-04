@@ -2,6 +2,7 @@ pub mod conflicts;
 pub mod engine;
 pub mod git;
 pub mod keys;
+pub(crate) mod page;
 pub mod read;
 pub mod store;
 pub mod sync;

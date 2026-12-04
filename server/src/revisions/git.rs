@@ -152,11 +152,19 @@ fn output(command: Command, limit: impl Into<Limit>) -> Result<Output, String> {
 }
 
 fn output_with_stdin(
-    mut command: Command,
+    command: Command,
     limit: impl Into<Limit>,
     stdin: Option<Vec<u8>>,
 ) -> Result<Output, String> {
-    let limit = limit.into();
+    output_bounded(command, limit.into(), stdin, None)
+}
+
+fn output_bounded(
+    mut command: Command,
+    limit: Limit,
+    stdin: Option<Vec<u8>>,
+    byte_limit: Option<usize>,
+) -> Result<Output, String> {
     command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -187,7 +195,11 @@ fn output_with_stdin(
     let mut stderr = child.stderr.take().unwrap();
     let out_thread = std::thread::spawn(move || {
         let mut bytes = Vec::new();
-        stdout.read_to_end(&mut bytes).map(|_| bytes)
+        match byte_limit {
+            Some(limit) => stdout.take(limit as u64 + 1).read_to_end(&mut bytes),
+            None => stdout.read_to_end(&mut bytes),
+        }
+        .map(|_| bytes)
     });
     let started = Instant::now();
     // Milliseconds since `started` at which stderr last produced bytes.
@@ -200,7 +212,9 @@ fn output_with_stdin(
             match stderr.read(&mut chunk) {
                 Ok(0) => return Ok(bytes),
                 Ok(n) => {
-                    bytes.extend_from_slice(&chunk[..n]);
+                    let keep =
+                        byte_limit.map_or(n, |_| n.min(4096usize.saturating_sub(bytes.len())));
+                    bytes.extend_from_slice(&chunk[..keep]);
                     activity.store(
                         started.elapsed().as_millis() as u64,
                         std::sync::atomic::Ordering::Release,
@@ -496,6 +510,36 @@ pub fn check(repo: &Path, args: &[&str], false_code: i32) -> Result<bool, String
         Some(c) if c == false_code => Ok(false),
         _ => Err(String::from_utf8_lossy(&out.stderr).trim().to_string()),
     }
+}
+
+pub(super) fn page_output(
+    repo: &Path,
+    args: &[&str],
+    limit: usize,
+    timeout: Duration,
+) -> Result<(Option<i32>, Vec<u8>, bool), String> {
+    let mut scoped = vec!["--no-replace-objects", "--no-pager", "--literal-pathspecs"];
+    scoped.extend_from_slice(args);
+    let mut command = command(repo, &scoped, &[]);
+    command
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .env("GIT_ALLOW_PROTOCOL", "");
+    for name in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_INDEX_FILE",
+        "GIT_NAMESPACE",
+    ] {
+        command.env_remove(name);
+    }
+    let out = output_bounded(command, timeout.into(), None, Some(limit))?;
+    let mut data = out.stdout;
+    let truncated = data.len() > limit;
+    data.truncate(limit);
+    Ok((out.status.code(), data, truncated))
 }
 
 #[cfg(all(test, unix))]

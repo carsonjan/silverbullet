@@ -53,22 +53,30 @@ fn instructions_docs_url_follows_the_build_channel() {
 }
 
 #[test]
-fn tools_list_and_instructions_under_2000_tokens_estimate() {
+fn discovery_budgets_include_instructions_and_revision_tools() {
     let fixture = Fixture::new();
     let tools = Tools::new(fixture.host.clone(), "2.12.1");
-    let list: usize = tools
-        .tools()
-        .iter()
-        .map(|t| {
-            t.name.len()
-                + t.title.len()
-                + t.description.len()
-                + t.input_schema.to_string().len()
-                + t.annotations.to_string().len()
-        })
-        .sum();
-    let total = list + tools.instructions().len();
-    assert!(total / 4 < 2000, "{} estimated tokens", total / 4);
+    let mut core = tools.instructions().len();
+    let mut revisions = 0;
+    for tool in tools.tools() {
+        let size = tool.name.len()
+            + tool.title.len()
+            + tool.description.len()
+            + tool.input_schema.to_string().len()
+            + tool.annotations.to_string().len();
+        if matches!(tool.name, "history" | "read_revision" | "diff") {
+            revisions += size;
+        } else {
+            core += size;
+        }
+    }
+    assert!(revisions > 0, "expected Git tools on the native host");
+    assert!(core / 4 < 2000, "{} estimated core tokens", core / 4);
+    assert!(
+        (core + revisions) / 4 < 2500,
+        "{} estimated tokens with revisions",
+        (core + revisions) / 4
+    );
 }
 
 #[test]

@@ -14,8 +14,17 @@ Every client sees the same tools on every space:
 * `help`: the first call. Lists the spaces you can use, whether each has a runtime, and the skills available. Tools take a space by its name or its id, the id is needed only when two of your spaces share a name.
 * `read`, `write` and `edit`: read pages (a part of one, several at once, or rendered with queries evaluated and lint problems listed), write whole pages, or make targeted edits. Writing a page with Space Lua or Space Style reloads it and reports any load errors.
 * `search`: full-text (and, where enabled, semantic) [[Features/Search]] over a space.
+* `history`, `read_revision` and `diff`: inspect committed Markdown page history on Server in a space with [[Features/Revisions]]. These tools require the same Write access as editor history.
 * `lua`: run [[Reference/Space Lua]] in the live space, with the result and console output. Needs the [[Integrations/Runtime API]].
 * `screenshot`: render a page or part of it. Needs the [[Integrations/Runtime API]].
+
+## Historical pages
+
+Use the same `space` and `page` as for `read`. `history` lists Git commit IDs, author display names and timestamps in Unix milliseconds. Commit subjects and bodies cover the whole commit and are omitted from page history. It returns 10 entries by default and at most 50. Pass a returned `next_before` as `before` to continue along first-parent history. `read_revision` reads a commit's Markdown, with optional 1-based `offset` and `limit` for numbered lines. `diff` takes `from_revision` and `to_revision` and compares the same path at both commits. Git commit IDs are 40 hex characters. A current page's SHA-256 revision remains the token to use for conditional writes.
+
+These tools use the exact page path and a repository rooted at the space. To inspect history before a rename, use the old name. Deleted pages can be read at commits where the file existed and compared across their deletion. Dot-prefixed paths and symlink contents are excluded. Explicit revisions must be reachable from the space's current Git HEAD. These tools inspect committed content only. Use the editor for a working-tree diff.
+
+A read accepts up to 1 MiB of historical Markdown before line slicing. Tool text and diffs are capped at 100,000 bytes and report truncation. Spaces with disabled revisions or without a dedicated repository report that history is unavailable.
 
 # Skills
 Skills are pages tagged `meta/skill` in their frontmatter (the ones bundled with SilverBullet, in installed libraries, and your own), plus library pages tagged `meta/library` outside `Library/Std`. `help` lists them with their descriptions (for a library without one, its first sentence), and an agent loads one by reading the page, similar to how an AI agent handles skills natively.

@@ -245,6 +245,10 @@ impl McpAccountHost for MultiHost {
 
 #[async_trait]
 impl McpHost for MultiHost {
+    fn supports_page_history(&self) -> bool {
+        true
+    }
+
     fn spaces(&self, caller: &Caller) -> Vec<SpaceInfo> {
         self.writable_listing(&caller.username)
             .into_iter()

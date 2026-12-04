@@ -3,6 +3,7 @@ mod args;
 mod help;
 mod pages;
 mod reply;
+mod revisions;
 mod runtime;
 mod search;
 
@@ -188,6 +189,9 @@ impl ToolSet for Tools {
         tools.extend(pages::definitions());
         tools.extend(search::definitions());
         tools.extend(runtime::definitions());
+        if self.host.supports_page_history() {
+            tools.extend(revisions::definitions());
+        }
         tools.extend(self.extra.iter().map(|tool| tool.def()));
         tools
     }
@@ -230,6 +234,15 @@ impl Tools {
             "write" => self.write(caller, parse(args)?).await,
             "edit" => self.edit(caller, parse(args)?).await,
             "search" => self.search(caller, parse(args)?).await,
+            "history" if self.host.supports_page_history() => {
+                self.history(caller, parse(args)?).await
+            }
+            "read_revision" if self.host.supports_page_history() => {
+                self.read_revision(caller, parse(args)?).await
+            }
+            "diff" if self.host.supports_page_history() => {
+                self.diff_revision(caller, parse(args)?).await
+            }
             "lua" => self.lua(caller, parse(args)?).await,
             "screenshot" => self.screenshot(caller, parse(args)?).await,
             _ => Err(format!("unknown tool \"{name}\"").into()),

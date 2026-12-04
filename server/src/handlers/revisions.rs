@@ -1,4 +1,4 @@
-use crate::revisions::read;
+use crate::revisions::{page, read};
 use crate::state::ServerState;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -19,6 +19,7 @@ pub struct HistoryQuery {
     parent: Option<String>,
     q: Option<String>,
     to: Option<String>,
+    exact_page: Option<String>,
 }
 
 fn disabled() -> Response {
@@ -255,6 +256,9 @@ pub async fn handle_file_revisions(
     let Some(history) = state.revisions.clone() else {
         return disabled();
     };
+    if flag(q.exact_page.as_ref()) {
+        return handle_exact_page(history, path, q).await;
+    }
     let limit = limit_of(&q);
     let parent = flag(q.parent.as_ref());
     if let Some(rev) = q.rev {
@@ -331,6 +335,46 @@ pub async fn handle_file_revisions(
     match result {
         Ok(h) => axum::Json(h).into_response(),
         Err(e) => revisions_error(e),
+    }
+}
+
+/// Same space router and Write authorization as browser revision reads, with
+/// a stricter path policy, hard Git output bounds and no rename following.
+async fn handle_exact_page(
+    history: Arc<crate::revisions::RevisionEngine>,
+    path: String,
+    q: HistoryQuery,
+) -> Response {
+    static SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+    let Ok(slot) = SLOT.try_acquire() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let limit = q.limit.unwrap_or(10).clamp(1, 50);
+    let operation = match (q.rev, q.to) {
+        (Some(from), Some(to)) => page::Operation::Diff { from, to },
+        (Some(revision), None) => page::Operation::Read { revision },
+        (None, None) => page::Operation::List {
+            before: q.before,
+            limit,
+        },
+        (None, Some(_)) => return StatusCode::BAD_REQUEST.into_response(),
+    };
+    let result = tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        page::query(history.store(), &path, operation)
+    })
+    .await;
+    match result {
+        Ok(Ok(value)) => axum::Json(value).into_response(),
+        Ok(Err(page::Error::InvalidPath)) => StatusCode::BAD_REQUEST.into_response(),
+        Ok(Err(page::Error::Missing)) => StatusCode::NOT_FOUND.into_response(),
+        Ok(Err(page::Error::Unavailable)) => (
+            StatusCode::NOT_FOUND,
+            axum::Json(serde_json::json!({"error": "page history unavailable"})),
+        )
+            .into_response(),
+        Ok(Err(page::Error::TooLarge)) => StatusCode::PAYLOAD_TOO_LARGE.into_response(),
+        Ok(Err(page::Error::Backend)) | Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
     }
 }
 
